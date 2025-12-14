@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logística Múlti-Usuario (V9 - Persistencia)</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <style>
+        /* Estilos básicos para hacerlo móvil-amigable (Responsive) */
+        body { font-family: sans-serif; margin: 0; padding: 20px; background-color: #f4f4f9; }
+        .container { max-width: 500px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h1, h2, h3 { text-align: center; color: #333; }
+        input, button, select, label { width: 100%; padding: 10px; margin-bottom: 15px; border-radius: 4px; border: 1px solid #ccc; box-sizing: border-box; }
+        label { text-align: left; border: none; padding-left: 0; }
+        button { background-color: #007bff; color: white; border: none; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        .message { color: red; text-align: center; margin-bottom: 15px; }
+        .dashboard button { background-color: #28a745; margin-top: 5px; }
+        .form-section { border: 1px dashed #ccc; padding: 15px; margin-top: 15px; }
+        .report-item { border: 1px solid #eee; padding: 10px; margin-bottom: 5px; border-left: 5px solid #007bff; }
+        /* Estilo para botón de WhatsApp */
+        .whatsapp-button { background-color: #25d366 !important; margin-top: 5px; }
+        .whatsapp-button:hover { background-color: #128c7e !important; }
+
+        /* Estilos específicos para filtros */
+        .filter-group { display: flex; flex-direction: column; margin-bottom: 15px; }
+        .filter-group select { margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        </div>
+
+    <script>
+        // Inicializar jspdf con window
+        const { jsPDF } = window.jspdf;
+        
+        // --- 1. SIMULACIÓN DE BASE DE DATOS (V9 - Persistencia) ---
+
+        // Claves para localStorage
+        const PEDIDOS_KEY = 'logisticaPedidos';
+        const USUARIOS_KEY = 'logisticaUsuarios';
+        const CLIENTES_KEY = 'logisticaClientes';
+
+        // --- FUNCIONES DE PERSISTENCIA ---
+        
+        // Carga datos desde localStorage o devuelve los datos por defecto
+        function loadDataFromLocalStorage(key, defaultData) {
+            const data = localStorage.getItem(key);
+            if (data) {
+                return JSON.parse(data);
+            }
+            // Si no hay datos guardados, guarda los datos por defecto y luego los devuelve
+            saveDataToLocalStorage(key, defaultData);
+            return defaultData;
+        }
+
+        // Guarda los datos en localStorage
+        function saveDataToLocalStorage(key, data) {
+            localStorage.setItem(key, JSON.stringify(data));
+        }
+
+        // Datos de inicialización por defecto (si no existe nada guardado)
+        const defaultUsuarios = [
+            { id: 'admin1', nombre: 'Nico (Admin)', clave: '123', rol: 'admin' },
+            { id: 'staff1', nombre: 'Repartidor Juan', clave: '456', rol: 'staff' },
+            { id: 'staff2', nombre: 'Repartidora Ana', clave: '789', rol: 'staff' }
+        ];
+
+        const defaultClientes = [
+            { id: 'C001', nombre: 'Tienda Mega', direccion: 'Calle Falsa 123', telefono: '5491155551234' },
+            { id: 'C002', nombre: 'Distribuidora Sur', direccion: 'Av. Corrientes 500', telefono: '5491144445678' }
+        ];
+
+        const defaultPedidos = [
+            // staff1, Tienda Mega
+            { id: 'P001', id_cliente: 'C001', id_staff: 'staff1', fecha: '2025-12-05', cobro_a_cliente: 1000, pago_a_staff: 500, ganancia_empresa_total: 500, estado: 'Entregado', descripcion: 'Entrega 1', origen: 'Mi Depósito, Centro, CABA', destino: 'Calle Falsa 123, Belgrano, CABA', telefono: '5491155551234' },
+            // staff1, Tienda Mega
+            { id: 'P002', id_cliente: 'C001', id_staff: 'staff1', fecha: '2025-12-07', cobro_a_cliente: 2000, pago_a_staff: 1000, ganancia_empresa_total: 1000, estado: 'Entregado', descripcion: 'Entrega 2', origen: 'Mi Depósito, Centro, CABA', destino: 'Av. Libertador 5000, Palermo, CABA', telefono: '5491155551234' },
+            // staff2, Tienda Mega
+            { id: 'P003', id_cliente: 'C001', id_staff: 'staff2', fecha: '2025-12-08', cobro_a_cliente: 500, pago_a_staff: 250, ganancia_empresa_total: 250, estado: 'Pendiente', descripcion: 'Entrega Pendiente', origen: 'Mi Depósito, Centro, CABA', destino: 'Av. Corrientes 1000, CABA', telefono: '5491155551234' },
+            // staff2, Distribuidora Sur
+            { id: 'P004', id_cliente: 'C002', id_staff: 'staff2', fecha: '2025-12-10', cobro_a_cliente: 1500, pago_a_staff: 750, ganancia_empresa_total: 750, estado: 'Entregado', descripcion: 'Entrega Grande', origen: 'Mi Depósito, Centro, CABA', destino: 'Calle Tucumán 300, San Nicolás, CABA', telefono: '5491144445678' }
+        ];
+
+        // Carga de datos permanentes
+        let usuarios = loadDataFromLocalStorage(USUARIOS_KEY, defaultUsuarios);
+        let clientes = loadDataFromLocalStorage(CLIENTES_KEY, defaultClientes);
+        let pedidos = loadDataFromLocalStorage(PEDIDOS_KEY, defaultPedidos);
+
+        let currentUser = null; 
+        let currentReportData = null; 
+
+        // --- FUNCIONES HELPER ---
+        function getCurrentDate() {
+            return new Date().toISOString().split('T')[0];
+        }
+
+        function getOneWeekAgoDate() {
+            const date = new Date();
+            date.setDate(date.getDate() - 7);
+            return date.toISOString().split('T')[0];
+        }
+
+        // --- FUNCIÓN DE MAPEO GPS ---
+        function showOnMap(origin, destination) {
+            const originEncoded = encodeURIComponent(origin);
+            const destinationEncoded = encodeURIComponent(destination);
+            const mapUrl = `https://www.google.com/maps/dir/?api=1&origin=${originEncoded}&destination=${destinationEncoded}`;
+            window.open(mapUrl, '_blank');
+        }
+
+        // --- FUNCIÓN DE WHATSAPP ---
+        function openWhatsAppChat(phoneNumber) {
+            const cleanNumber = phoneNumber.replace(/\D/g, ''); 
+            if (cleanNumber) {
+                const whatsappUrl = `https://wa.me/${cleanNumber}`;
+                window.open(whatsappUrl, '_blank');
+            } else {
+                alert('Número de teléfono no válido.');
+            }
+        }
+
+        // --- 2. FUNCIONES DE VISTAS (Renderizado) ---
+
+        function renderLogin() {
+            document.getElementById('app-container').innerHTML = `
+                <div class="container">
+                    <h1>🚛 Acceso a Logística</h1>
+                    <p class="message" id="login-message"></p>
+                    <input type="text" id="username" placeholder="Usuario (Ej: admin1 o staff1)">
+                    <input type="password" id="password" placeholder="Clave (Ej: 123 o 456)">
+                    <button onclick="login()">Iniciar Sesión</button>
+                </div>
+            `;
+        }
+
+        function renderAdminDashboard() {
+            const totalCobros = pedidos.reduce((sum, p) => sum + p.cobro_a_cliente, 0);
+            const totalPagos = pedidos.reduce((sum, p) => sum + p.pago_a_staff, 0);
+            const totalAdminProfit = pedidos.reduce((sum, p) => sum + p.ganancia_empresa_total, 0);
+
+            let staffOptions = usuarios.filter(u => u.rol === 'staff').map(s => `<option value="${s.id}">${s.nombre}</option>`).join('');
+            let clientOptions = clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+
+            document.getElementById('app-container').innerHTML = `
+                <div class="container dashboard">
+                    <h1>👋 Panel de ${currentUser.nombre}</h1>
+                    <hr>
+                    <h2>Resumen Financiero Global (50% Staff / 50% Empresa)</h2>
+                    <p>💰 Cobros Totales a Clientes: **$${totalCobros.toFixed(2)}**</p>
+                    <p>💵 Pagos Totales a Cadetes (50%): **$${totalPagos.toFixed(2)}**</p>
+                    <p>📈 Ganancia Total Empresa (50%): **$${totalAdminProfit.toFixed(2)}**</p>
+                    <small>**(Internamente: 5% Comisión Agendador / 45% Ganancia Neta)**</small>
+                    
+                    <hr>
+                    <h2>Reports y Gestión</h2>
+                    <button onclick="renderWeeklyReportsView()">📊 Reportes de Cobranza Semanal</button>
+                    <button onclick="renderStaffReports()">🧑‍🔧 Reporte de Ganancias por Cadete</button>
+                    <button onclick="renderPedidos('admin')">Ver/Gestionar Pedidos (${pedidos.length})</button>
+
+                    <div class="form-section">
+                        <h2>➕ Registrar Nuevo Pedido</h2>
+                        <select id="new_client_id" onchange="loadClientPhone()">
+                            <option value="">Seleccione Cliente</option>
+                            ${clientOptions}
+                        </select>
+                        <select id="new_staff_id">
+                            <option value="">Asignar Cadete</option>
+                            ${staffOptions}
+                        </select>
+                        <input type="text" id="client_phone" placeholder="Teléfono Cliente (Ej: 5491155551234)">
+                        <input type="text" id="origin_address" placeholder="Dirección de Origen (Ej: Mi Depósito)">
+                        <input type="text" id="destination_address" placeholder="Dirección de Destino (Ej: Calle Falsa 123)">
+                        
+                        <input type="number" id="total_charge" placeholder="MONTO TOTAL a Cobrar al Cliente (100%)">
+                        <input type="text" id="description" placeholder="Descripción breve del pedido">
+                        <button onclick="addPedido()">Registrar Pedido</button>
+                        <p class="message" id="add-pedido-message"></p>
+                    </div>
+
+                    <div class="form-section">
+                        <h2>👤 Gestión de Base de Datos</h2>
+                        <input type="text" id="client_name" placeholder="Nombre del Cliente">
+                        <input type="text" id="client_address" placeholder="Dirección del Cliente">
+                        <input type="text" id="new_client_phone" placeholder="Teléfono del Cliente (Ej: 54911xxxxxxx)">
+                        <button onclick="addCliente()">Registrar Cliente</button>
+                        <p class="message" id="add-client-message"></p>
+                        
+                        <hr>
+                        <input type="text" id="staff_name" placeholder="Nombre del Cadete">
+                        <input type="text" id="staff_id_input" placeholder="ID de Usuario (Ej: cadete3)">
+                        <input type="password" id="staff_password" placeholder="Clave de Acceso">
+                        <button onclick="addStaff()">Registrar Cadete</button>
+                        <p class="message" id="add-staff-message"></p>
+                    </div>
+
+                    <button onclick="logout()">Cerrar Sesión</button>
+                </div>
+            `;
+        }
+
+        function loadClientPhone() {
+            const clientId = document.getElementById('new_client_id').value;
+            const phoneInput = document.getElementById('client_phone');
+            const cliente = clientes.find(c => c.id === clientId);
+            
+            phoneInput.value = cliente ? (cliente.telefono || '') : '';
+        }
+
+        function renderStaffDashboard() {
+            const staffPedidos = pedidos.filter(p => p.id_staff === currentUser.id);
+            const pendientes = staffPedidos.filter(p => p.estado !== 'Entregado').length;
+            
+            document.getElementById('app-container').innerHTML = `
+                <div class="container dashboard">
+                    <h1>👋 Rutas de ${currentUser.nombre}</h1>
+                    <hr>
+                    <p>📦 Pedidos Pendientes: **${pendientes}**</p>
+                    <button onclick="renderPedidos('staff')">Ver Mis Rutas/Pedidos</button>
+                    <button onclick="logout()">Cerrar Sesión</button>
+                </div>
+            `;
+        }
+        
+        function renderWeeklyReportsView() {
+            let staffOptions = usuarios.filter(u => u.rol === 'staff').map(s => `<option value="${s.id}">${s.nombre}</option>`).join('');
+            let clientOptions = clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+
+            document.getElementById('app-container').innerHTML = `
+                <div class="container">
+                    <h2>📊 Reporte Semanal de Cobros y Pagos</h2>
+                    <p>Filtre por la fecha. Se incluyen todos los pedidos (Entregados y Pendientes).</p>
+                    
+                    <label for="start_date">Fecha de Inicio:</label>
+                    <input type="date" id="start_date" value="${getOneWeekAgoDate()}">
+                    <label for="end_date">Fecha de Fin:</label>
+                    <input type="date" id="end_date" value="${getCurrentDate()}">
+
+                    <div class="filter-group">
+                        <label for="filter_staff">Filtrar por Cadete:</label>
+                        <select id="filter_staff">
+                            <option value="">(Todos los Cadetes)</option>
+                            ${staffOptions}
+                        </select>
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter_client">Filtrar por Cliente:</label>
+                        <select id="filter_client">
+                            <option value="">(Todos los Clientes)</option>
+                            ${clientOptions}
+                        </select>
+                    </div>
+                    
+                    <button onclick="calculateWeeklyReports()">Calcular Reporte</button>
+                    
+                    <button id="download_pdf_button" onclick="downloadReportPDF()" style="background-color: #dc3545; display: none;">⬇️ Descargar Reporte PDF</button>
+
+                    <div id="weekly_report_output"><h3>Presione "Calcular Reporte" para ver los datos.</h3></div>
+                    <button onclick="renderAdminDashboard()">Volver al Panel</button>
+                </div>
+            `;
+        }
+
+        function calculateWeeklyReports() {
+            const start = document.getElementById('start_date').value;
+            const end = document.getElementById('end_date').value;
+            const filterStaffId = document.getElementById('filter_staff').value;
+            const filterClientId = document.getElementById('filter_client').value;
+            const output = document.getElementById('weekly_report_output');
+            const downloadButton = document.getElementById('download_pdf_button');
+
+            // 1. FILTRADO POR FECHA, CADETE Y CLIENTE
+            const filteredPedidos = pedidos.filter(p => {
+                const dateMatch = p.fecha >= start && p.fecha <= end;
+                const staffMatch = !filterStaffId || p.id_staff === filterStaffId;
+                const clientMatch = !filterClientId || p.id_cliente === filterClientId;
+                return dateMatch && staffMatch && clientMatch;
+            });
+
+            if (filteredPedidos.length === 0) {
+                output.innerHTML = '<h3>No hay pedidos registrados en el rango de fechas/filtros seleccionado.</h3>';
+                downloadButton.style.display = 'none';
+                currentReportData = null;
+                return;
+            }
+
+            // 2. CÁLCULOS
+            const totalCobranza = filteredPedidos.reduce((sum, p) => sum + p.cobro_a_cliente, 0);
+            const staffPayments = {};
+            let totalPayroll = 0;
+            let pedidosContados = 0; 
+
+            filteredPedidos.forEach(p => {
+                const staffName = usuarios.find(u => u.id === p.id_staff)?.nombre || `ID: ${p.id_staff}`;
+                if (!staffPayments[staffName]) {
+                    staffPayments[staffName] = { total: 0, count: 0 };
+                }
+                staffPayments[staffName].total += p.pago_a_staff;
+                staffPayments[staffName].count += 1;
+                totalPayroll += p.pago_a_staff;
+                pedidosContados += 1;
+            });
+            
+            const totalAdminProfit = filteredPedidos.reduce((sum, p) => sum + p.ganancia_empresa_total, 0);
+            const comisionAgendador = totalCobranza * 0.05;
+            const gananciaNetaEmpresa = totalCobranza * 0.45;
+
+            // 3. GENERACIÓN DEL HTML DE SALIDA
+            let paymentsHtml = `<h3>💵 Pagos a Cadetes (50%) - ${pedidosContados} Pedidos Totales</h3>`;
+            for (const name in staffPayments) {
+                paymentsHtml += `<div class="report-item">${name}: <strong>$${staffPayments[name].total.toFixed(2)}</strong> (${staffPayments[name].count} Pedidos)</div>`;
+            }
+
+            output.innerHTML = `
+                <h3>Resultados del Reporte (${start} al ${end})</h3>
+                <p>Filtro Cadete: ${filterStaffId ? usuarios.find(u => u.id === filterStaffId)?.nombre : 'Todos'}</p>
+                <p>Filtro Cliente: ${filterClientId ? clientes.find(c => c.id === filterClientId)?.nombre : 'Todos'}</p>
+                <div class="report-item" style="border-left-color: #28a745;">
+                    **💰 TOTAL A COBRAR A CLIENTES (100%): $${totalCobranza.toFixed(2)}**
+                </div>
+                <div class="report-item" style="border-left-color: #ffc107;">
+                    **📈 Ganancia Total Empresa (50%): $${totalAdminProfit.toFixed(2)}**
+                    <p style="margin: 0; padding: 0 0 5px 10px; font-size: 0.9em;">- Comisión Agendador (5%): $${comisionAgendador.toFixed(2)}</p>
+                    <p style="margin: 0; padding: 0 0 5px 10px; font-size: 0.9em;">- Ganancia Neta Empresa (45%): $${gananciaNetaEmpresa.toFixed(2)}</p>
+                </div>
+                
+                ${paymentsHtml}
+                <div class="report-item" style="border-left-color: #dc3545;">
+                    **Suma Total de Pagos a Cadetes: $${totalPayroll.toFixed(2)}**
+                </div>
+            `;
+
+            // 4. GUARDAR DATOS PARA PDF
+            currentReportData = {
+                start, end, filterStaffId, filterClientId,
+                totalCobranza, totalAdminProfit, comisionAgendador, gananciaNetaEmpresa, totalPayroll, staffPayments, pedidosContados
+            };
+            downloadButton.style.display = 'block';
+        }
+
+        // --- FUNCIÓN DE GENERAR PDF ---
+        function downloadReportPDF() {
+            if (!currentReportData) {
+                alert('Debe calcular el reporte primero.');
+                return;
+            }
+
+            const doc = new jsPDF();
+            let y = 10;
+            const margin = 10;
+            const lineHeight = 7;
+            const report = currentReportData;
+
+            // Título
+            doc.setFontSize(16);
+            doc.text(`REPORTE DE COBRANZA - ${report.start} a ${report.end}`, margin, y);
+            y += lineHeight;
+
+            // Filtros
+            doc.setFontSize(10);
+            const staffName = report.filterStaffId ? usuarios.find(u => u.id === report.filterStaffId)?.nombre : 'Todos';
+            const clientName = report.filterClientId ? clientes.find(c => c.id === report.filterClientId)?.nombre : 'Todos';
+            
+            doc.text(`Filtro Cadete: ${staffName}`, margin, y);
+            y += lineHeight * 0.7;
+            doc.text(`Filtro Cliente: ${clientName}`, margin, y);
+            y += lineHeight;
+
+            // Resumen financiero
+            doc.setFontSize(12);
+            doc.text("--- Resumen Financiero ---", margin, y);
+            y += lineHeight;
+            
+            doc.setFont(undefined, 'bold');
+            doc.text(`TOTAL COBRANZA (100%): $${report.totalCobranza.toFixed(2)}`, margin, y);
+            y += lineHeight;
+
+            doc.text(`GANANCIA TOTAL EMPRESA (50%): $${report.totalAdminProfit.toFixed(2)}`, margin, y);
+            y += lineHeight;
+            
+            doc.setFont(undefined, 'normal');
+            doc.text(`- Comisión Agendador (5%): $${report.comisionAgendador.toFixed(2)}`, margin + 5, y);
+            y += lineHeight * 0.7;
+            doc.text(`- Ganancia Neta Empresa (45%): $${report.gananciaNetaEmpresa.toFixed(2)}`, margin + 5, y);
+            y += lineHeight;
+
+            // Pagos a Cadetes
+            doc.setFontSize(12);
+            doc.text("--- Pagos a Cadetes ---", margin, y);
+            y += lineHeight;
+            
+            doc.setFontSize(10);
+            doc.text(`Total de Pedidos Contados: ${report.pedidosContados}`, margin, y);
+            y += lineHeight * 0.8;
+
+            doc.setFont(undefined, 'bold');
+            doc.text(`TOTAL PAGOS A CADETES: $${report.totalPayroll.toFixed(2)}`, margin, y);
+            y += lineHeight;
+
+            doc.setFont(undefined, 'normal');
+            for (const name in report.staffPayments) {
+                const data = report.staffPayments[name];
+                doc.text(`${name}: $${data.total.toFixed(2)} (${data.count} Pedidos)`, margin + 5, y);
+                y += lineHeight * 0.8;
+                if (y > 280) { 
+                    doc.addPage();
+                    y = margin;
+                }
+            }
+            
+            // Guardar el archivo
+            doc.save(`Reporte_Logistica_${report.start}_a_${report.end}.pdf`);
+        }
+
+        function renderStaffReports() {
+            const staffMembers = usuarios.filter(u => u.rol === 'staff');
+            let reportHtml = '';
+
+            staffMembers.forEach(staff => {
+                const staffPedidos = pedidos.filter(p => p.id_staff === staff.id);
+                
+                const totalGanancia = staffPedidos.reduce((sum, p) => sum + p.pago_a_staff, 0);
+                const totales = staffPedidos.length;
+
+                reportHtml += `
+                    <div class="report-item" style="border-left-color: #007bff; margin-top: 10px;">
+                        <h3>🧑‍🔧 ${staff.nombre} (${staff.id})</h3>
+                        <p>📦 Envíos Totales Registrados: <strong>${totales}</strong></p>
+                        <p>💵 Ganancias Totales Acumuladas (50%): <strong>$${totalGanancia.toFixed(2)}</strong></p>
+                    </div>
+                `;
+            });
+
+            document.getElementById('app-container').innerHTML = `
+                <div class="container">
+                    <h2>🧑‍🔧 Registro de Envíos y Ganancias por Cadete</h2>
+                    <small>Nota: Se incluyen pedidos Pendientes en el cálculo de ganancias totales.</small>
+                    ${reportHtml}
+                    <button onclick="renderAdminDashboard()">Volver al Panel</button>
+                </div>
+            `;
+        }
+
+        function renderPedidos(rol) {
+            let html = `<div class="container"><h2>Detalle de Pedidos</h2>`;
+            const pedidosAMostrar = rol === 'admin' 
+                ? pedidos.sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
+                : pedidos.filter(p => p.id_staff === currentUser.id);
+
+            pedidosAMostrar.forEach(p => {
+                const cliente = clientes.find(c => c.id === p.id_cliente);
+                const staff = usuarios.find(u => u.id === p.id_staff);
+                
+                const originEscaped = p.origen ? p.origen.replace(/'/g, "\\'") : '';
+                const destinationEscaped = p.destino ? p.destino.replace(/'/g, "\\'") : '';
+
+                html += `
+                    <div style="border: 1px solid #ddd; padding: 10px; margin-bottom: 10px; border-radius: 4px; background-color: ${p.estado === 'Entregado' ? '#e6ffe6' : (p.estado === 'Pendiente' ? '#ffffe6' : '#fff')};">
+                        <p><strong>Pedido #${p.id}</strong> (${p.estado}) - ${p.fecha}</p>
+                        <p>Cliente: ${cliente ? cliente.nombre : 'N/A'}</p>
+                        <p>Descripción: ${p.descripcion || 'Sin descripción'}</p>
+                        <p>Repartidor: ${staff ? staff.nombre : 'N/A'}</p>
+                        
+                        <p>📍 Origen: <strong>${p.origen || 'No especificado'}</strong></p>
+                        <p>🏁 Destino: <strong>${p.destino || 'No especificado'}</strong></p>
+                        
+                        <button onclick="showOnMap('${originEscaped}', '${destinationEscaped}')" style="background-color: #f7a000; margin-top: 5px;">📍 Ver Ruta en Mapa GPS</button>
+                        
+                        ${p.telefono ? 
+                            `<button onclick="openWhatsAppChat('${p.telefono}')" class="whatsapp-button">📱 Chatear WhatsApp (${p.telefono})</button>`
+                            : ''
+                        }
+                        
+                        ${rol === 'admin' ? 
+                            `<p style="font-weight: bold; margin-top: 10px;">TOTAL: $${p.cobro_a_cliente.toFixed(2)} | PAGO STAFF (50%): $${p.pago_a_staff.toFixed(2)} | GANANCIA EMPRESA (50%): $${p.ganancia_empresa_total.toFixed(2)}</p>` 
+                            : 
+                            `<p style="font-weight: bold; margin-top: 10px;">Su Pago por este Pedido: $${p.pago_a_staff.toFixed(2)}</p>`
+                        }
+                        
+                        ${rol === 'staff' && p.estado !== 'Entregado' ? 
+                            `<button onclick="updateStatus('${p.id}', 'Entregado')">Marcar como Entregado</button>` : ''}
+                    </div>
+                `;
+            });
+
+            html += `<button onclick="${rol === 'admin' ? 'renderAdminDashboard()' : 'renderStaffDashboard()'}">Volver al Panel</button></div>`;
+            document.getElementById('app-container').innerHTML = html;
+        }
+
+
+        // --- 3. FUNCIONES DE LÓGICA (Control) ---
+
+        function login() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const messageEl = document.getElementById('login-message');
+            const user = usuarios.find(u => u.id === username && u.clave === password);
+
+            if (user) {
+                currentUser = user;
+                messageEl.textContent = '';
+                if (currentUser.rol === 'admin') {
+                    renderAdminDashboard();
+                } else {
+                    renderStaffDashboard();
+                }
+            } else {
+                messageEl.textContent = 'Usuario o clave incorrecta.';
+            }
+        }
+
+        function logout() {
+            currentUser = null;
+            renderLogin();
+        }
+
+        function updateStatus(pedidoId, newStatus) {
+            const pedido = pedidos.find(p => p.id === pedidoId);
+            if (pedido) {
+                pedido.estado = newStatus;
+                // PERSISTENCIA: Guardar cambios
+                saveDataToLocalStorage(PEDIDOS_KEY, pedidos); 
+
+                const staff = usuarios.find(u => u.id === currentUser.id);
+                alert(`¡Éxito, ${staff.nombre}! Pedido ${pedidoId} actualizado a: ${newStatus}.`);
+                renderPedidos('staff');
+            }
+        }
+
+        function addCliente() {
+            const name = document.getElementById('client_name').value;
+            const address = document.getElementById('client_address').value;
+            const phone = document.getElementById('new_client_phone').value; 
+            const messageEl = document.getElementById('add-client-message');
+
+            if (!name || !address || !phone) {
+                messageEl.textContent = 'Debe completar Nombre, Dirección y Teléfono.';
+                return;
+            }
+
+            const newId = 'C' + String(clientes.length + 1).padStart(3, '0');
+            clientes.push({ id: newId, nombre: name, direccion: address, telefono: phone });
+            
+            // PERSISTENCIA: Guardar cambios
+            saveDataToLocalStorage(CLIENTES_KEY, clientes); 
+
+            messageEl.textContent = `Cliente ${name} (${newId}) registrado exitosamente con teléfono: ${phone}.`;
+            document.getElementById('client_name').value = '';
+            document.getElementById('client_address').value = '';
+            document.getElementById('new_client_phone').value = ''; 
+
+            renderAdminDashboard(); 
+        }
+        
+        function addStaff() {
+            const name = document.getElementById('staff_name').value;
+            const id = document.getElementById('staff_id_input').value;
+            const password = document.getElementById('staff_password').value;
+            const messageEl = document.getElementById('add-staff-message');
+
+            if (!name || !id || !password) {
+                messageEl.textContent = 'Debe completar Nombre, ID y Clave.';
+                return;
+            }
+            if (usuarios.find(u => u.id === id)) {
+                messageEl.textContent = 'ERROR: El ID de usuario ya existe. Use uno diferente.';
+                return;
+            }
+            if (id === 'admin1') {
+                 messageEl.textContent = 'ERROR: No puede usar un ID de Administrador.';
+                return;
+            }
+
+
+            usuarios.push({ id: id, nombre: name, clave: password, rol: 'staff' });
+            
+            // PERSISTENCIA: Guardar cambios
+            saveDataToLocalStorage(USUARIOS_KEY, usuarios); 
+
+            messageEl.textContent = `Cadete ${name} (${id}) registrado exitosamente.`;
+            document.getElementById('staff_name').value = '';
+            document.getElementById('staff_id_input').value = '';
+            document.getElementById('staff_password').value = '';
+
+            renderAdminDashboard(); 
+        }
+
+        function addPedido() {
+            const client_id = document.getElementById('new_client_id').value;
+            const staff_id = document.getElementById('new_staff_id').value;
+            const phone = document.getElementById('client_phone').value;
+            const origin_addr = document.getElementById('origin_address').value;
+            const dest_addr = document.getElementById('destination_address').value;
+            
+            const total_charge = parseFloat(document.getElementById('total_charge').value);
+            const desc = document.getElementById('description').value;
+            const messageEl = document.getElementById('add-pedido-message');
+
+            if (!client_id || !staff_id || isNaN(total_charge) || total_charge <= 0 || !origin_addr || !dest_addr || !phone) {
+                messageEl.textContent = 'Debe completar todos los campos (Cliente/Staff, Monto, Teléfono, Origen y Destino) válido.';
+                return;
+            }
+
+            // --- LÓGICA DE DISTRIBUCIÓN DE GANANCIAS (50/50) ---
+            const PAGO_STAFF_PERCENT = 0.50;
+            const GANANCIA_EMPRESA_TOTAL_PERCENT = 0.50; 
+            
+            const pago_a_staff = parseFloat((total_charge * PAGO_STAFF_PERCENT).toFixed(2));
+            const ganancia_empresa_total = parseFloat((total_charge * GANANCIA_EMPRESA_TOTAL_PERCENT).toFixed(2));
+
+            const newId = 'P' + String(pedidos.length + 1).padStart(3, '0');
+            const currentDate = getCurrentDate(); 
+
+            pedidos.push({
+                id: newId,
+                id_cliente: client_id,
+                id_staff: staff_id,
+                fecha: currentDate,
+                cobro_a_cliente: parseFloat(total_charge.toFixed(2)), 
+                pago_a_staff: pago_a_staff, 
+                ganancia_empresa_total: ganancia_empresa_total, 
+                estado: 'Pendiente', 
+                descripcion: desc,
+                origen: origin_addr,
+                destino: dest_addr,
+                telefono: phone
+            });
+
+            // PERSISTENCIA: Guardar cambios
+            saveDataToLocalStorage(PEDIDOS_KEY, pedidos); 
+
+            messageEl.textContent = `Pedido ${newId} (Total: $${total_charge.toFixed(2)}) registrado y asignado a Staff: ${staff_id}.`;
+            // LIMPIAR CAMPOS
+            document.getElementById('total_charge').value = '';
+            document.getElementById('description').value = '';
+            document.getElementById('origin_address').value = ''; 
+            document.getElementById('destination_address').value = ''; 
+            document.getElementById('client_phone').value = '';
+
+            renderAdminDashboard();
+        }
+
+        // Inicializar la aplicación
+        window.onload = renderLogin;
+    </script>
+</body>
+</html>
